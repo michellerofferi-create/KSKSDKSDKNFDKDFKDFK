@@ -3,8 +3,7 @@ from aiogram import Bot, Dispatcher, types, F
 from openai import AsyncOpenAI
 
 # --- ВАШИ НАСТРОЙКИ ДЛЯ GOOGLE GEMINI ---
-TG_TOKEN = "9216558398:AAHUo5QcHZ5Lhl9-KBzHIQ3A4DIief_umyI"
-AI_API_KEY = "AQ.Ab8RN6J8MwTYSG0OBsx3MUuKwJeDV53DmK9S24BqMNn2uAXJyg"
+
 
 # Официальный OpenAI-совместимый адрес от Google:
 BASE_URL = "https://googleapis.com"
