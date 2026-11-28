@@ -32,7 +32,7 @@ async def ask_ai(user_text: str) -> str:
         ],
         max_tokens=150
     )
-    return response.choices.message.content
+    return response.choices[0].message.content
 
 @dp.message()
 async def handle_all(message: types.Message):
