@@ -6,10 +6,12 @@ from openai import AsyncOpenAI
 
 logging.basicConfig(level=logging.INFO)
 
+os.environ.pop("OPENAI_BASE_URL", None)
+
 TG_TOKEN = os.getenv("TG_TOKEN")
 AI_API_KEY = os.getenv("AI_API_KEY")
 
-BASE_URL = "https://proxyapi.ru"
+PROXY_URL = "https://proxyapi.ru"
 
 MODELS = [
     "openai/gpt-4o-mini",
@@ -26,7 +28,7 @@ SYSTEM_PROMPT = """
 
 bot = Bot(token=TG_TOKEN)
 dp = Dispatcher()
-ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=BASE_URL)
+ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=PROXY_URL)
 
 async def ask_ai(user_text: str) -> str:
     for model_name in MODELS:
@@ -39,7 +41,7 @@ async def ask_ai(user_text: str) -> str:
                 ],
                 max_tokens=800
             )
-            text = response.choices.message.content
+            text = response.choices[0].message.content
             if text and text.strip():
                 print(f"Успешно ответила модель: {model_name}")
                 return text.strip()
