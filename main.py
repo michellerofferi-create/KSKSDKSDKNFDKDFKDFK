@@ -30,7 +30,7 @@ async def ask_ai(user_text: str) -> str:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_text}
         ],
-        max_tokens=150
+        max_tokens=1500
     )
     return response.choices[0].message.content
 
@@ -54,6 +54,12 @@ async def handle_all(message: types.Message):
         reply_text = await ask_ai(context)
         await message.reply(reply_text)
         print("Ответ подписчику отправлен!")
+
+    reply_text = await ask_ai(f"Прокомментируй новый пост в канале: {post_text}")
+        if reply_text:
+            await message.reply(reply_text)
+            print("Комментарий отправлен!")
+
 
 async def main():
     print("Бот успешно запущен и слушает чат!")
