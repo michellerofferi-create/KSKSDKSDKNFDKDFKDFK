@@ -18,7 +18,7 @@ SYSTEM_PROMPT = """
 
 bot = Bot(token=TG_TOKEN)
 dp = Dispatcher()
-ai_client = genai.Client(api_key=AI_API_KEY)
+ai_client = genai.Client(vertexai=True, api_key=AI_API_KEY)
 
 async def ask_ai(user_text: str) -> str:
     # Запускаем запрос к Gemini в отдельном потоке, чтобы не тормозить бота
