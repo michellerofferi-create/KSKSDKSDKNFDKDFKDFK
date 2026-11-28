@@ -18,7 +18,6 @@ MODELS = [
     "deepseek/deepseek-chat"
 ]
 
-
 SYSTEM_PROMPT = """
 Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал. Так как ты не молод и с технологиями не особо знаком - ты активно пишешь в нём комментарии. 
 Общайся на "вы", живо, коротко (1-2 предложения) и с легким юмором. 
@@ -30,16 +29,23 @@ dp = Dispatcher()
 ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=BASE_URL)
 
 async def ask_ai(user_text: str) -> str:
-    response = await ai_client.chat.completions.create(
-        model=MODEL_NAME,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_text}
-        ],
-        max_tokens=1000
-    )
-    text = response.choices[0].message.content
-    return text.strip() if text else ""
+    for model_name in MODELS:
+        try:
+            response = await ai_client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_text}
+                ],
+                max_tokens=800
+            )
+            text = response.choices.message.content
+            if text and text.strip():
+                print(f"Успешно ответила модель: {model_name}")
+                return text.strip()
+        except Exception as e:
+            print(f"Модель {model_name} не подошла: {e}")
+    return ""
 
 @dp.message()
 async def handle_all(message: types.Message):
