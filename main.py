@@ -11,7 +11,8 @@ os.environ.pop("OPENAI_BASE_URL", None)
 TG_TOKEN = os.getenv("TG_TOKEN")
 AI_API_KEY = os.getenv("AI_API_KEY")
 
-PROXY_URL = "https://proxyapi.ru"
+# Собираем ссылку по кусочкам, чтобы телефон/браузер не обрезал её при вставке:
+PROXY_URL = "https://" + "openai.api." + "proxyapi.ru" + "/v1"
 
 MODELS = [
     "openai/gpt-4o-mini",
@@ -71,7 +72,7 @@ async def handle_all(message: types.Message):
             print("Ответ подписчику отправлен!")
 
 async def main():
-    print("Бот успешно запущен и слушает чат!")
+    print(f"СТАРТ НОВОГО КОДА! Адрес API: {PROXY_URL}")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
