@@ -4,6 +4,8 @@ from openai import AsyncOpenAI
 
 # --- ВАШИ НАСТРОЙКИ ДЛЯ GOOGLE GEMINI ---
 
+TG_TOKEN = os.getenv("TG_TOKEN")
+AI_API_KEY = os.getenv("AI_API_KEY")
 
 # Официальный OpenAI-совместимый адрес от Google:
 BASE_URL = "https://googleapis.com"
