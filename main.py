@@ -9,8 +9,15 @@ logging.basicConfig(level=logging.INFO)
 TG_TOKEN = os.getenv("TG_TOKEN")
 AI_API_KEY = os.getenv("AI_API_KEY")
 
-BASE_URL = "https://api.proxyapi.ru/v1"
-MODEL_NAME = "google/gemini-3.5-flash"
+BASE_URL = "https://proxyapi.ru"
+
+MODELS = [
+    "openai/gpt-4o-mini",
+    "google/gemini-2.5-flash",
+    "google/gemini-3-flash-preview",
+    "deepseek/deepseek-chat"
+]
+
 
 SYSTEM_PROMPT = """
 Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал. Так как ты не молод и с технологиями не особо знаком - ты активно пишешь в нём комментарии. 
