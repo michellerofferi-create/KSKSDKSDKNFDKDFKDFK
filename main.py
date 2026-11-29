@@ -66,14 +66,15 @@ async def ask_ai(user_text: str, system_prompt: str, image_b64: str | None = Non
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_content}
                 ],
-                max_tokens=2000
+                max_tokens=1500
             )
-            print(f"[{model_name}] СЫРОЙ ОТВЕТ: {response.choices[0].message}")
-            text = response.choices[0].message.content
+            first_choice = next(iter(response.choices))
+            text = first_choice.message.content
             if text and text.strip():
+                print(f"Успешно ответила модель: {model_name}")
                 return text.strip()
         except Exception as e:
-            print(f"[{model_name}] ОШИБКА: {e}")
+            print(f"Модель {model_name} не подошла: {e}")
     return ""
 
 
