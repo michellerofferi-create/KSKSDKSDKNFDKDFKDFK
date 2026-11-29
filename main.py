@@ -68,13 +68,14 @@ async def ask_ai(user_text: str, system_prompt: str, image_b64: str | None = Non
                 ],
                 max_tokens=2000
             )
-            text = response.choices.message.content
-            print(f"Ответ от {model_name}: {repr(text)}")
+            print(f"[{model_name}] СЫРОЙ ОТВЕТ: {response.choices[0].message}")
+            text = response.choices[0].message.content
             if text and text.strip():
                 return text.strip()
         except Exception as e:
-            print(f"Модель {model_name} не подошла: {e}")
+            print(f"[{model_name}] ОШИБКА: {e}")
     return ""
+
 
 async def get_photo_base64(message: types.Message) -> str | None:
     if not message.photo:
