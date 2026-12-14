@@ -306,7 +306,39 @@ async def handle_all(message: types.Message):
     return
 
   # 3. Ответ (реплай) подписчика боту через ИИ
+  # 3. Ответ (реплай) подписчика боту через ИИ
   me = await bot.get_me()
   if (
       message.reply_to_message
+      and message.reply_to_message.from_user
+      and message.reply_to_message.from_user.id == me.id
+  ):
+    image_b64 = await get_photo_base64(message)
+    if not user_msg and not image_b64:
+      return
 
+    chosen_prompt = pick_system_prompt(user_msg)
+    prev_text = (
+        message.reply_to_message.text
+        or message.reply_to_message.caption
+        or "картинка"
+    )
+    context = (
+        f"Твое прошлое сообщение: '{prev_text}'. Тебе ответили: '{user_msg}'."
+        " Ответь человеку."
+    )
+    reply_text = await ask_ai(
+        context, system_prompt=chosen_prompt, image_b64=image_b64
+    )
+    if reply_text:
+      await message.reply(reply_text)
+      print("Ответ подписчику отправлен!")
+
+
+async def main():
+  print(f"СТАРТ КОДА С ТРИГГЕРАМИ! Адрес API: {PROXY_URL}")
+  await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+  asyncio.run(main())
