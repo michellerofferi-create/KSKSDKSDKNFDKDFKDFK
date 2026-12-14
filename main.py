@@ -242,7 +242,7 @@ async def handle_all(message: types.Message):
   if "когда" in lower_msg:
     print(">>> Сработала команда КОГДА")
     date_str = get_random_future_date()
-    await message.reply(f"Случайная дата из будущего: {date_str}.")
+    await message.reply(f"Это случится: {date_str}.")
     return
 
   # 3. Ответ (реплай) подписчика боту через ИИ
