@@ -1,6 +1,7 @@
 import asyncio
 import base64
 from datetime import datetime, timedelta
+import html
 import json
 import logging
 import os
@@ -78,7 +79,8 @@ def get_random_future_date() -> str:
 
 
 def save_user(user: types.User, chat_id: int):
-  if not user or user.is_bot:
+  # Не записываем ботов и системный аккаунт Telegram (777000)
+  if not user or user.is_bot or user.id in (777000, 1087968824):
     return
   data = {}
   if os.path.exists(USERS_FILE):
@@ -92,10 +94,11 @@ def save_user(user: types.User, chat_id: int):
   if chat_key not in data:
     data[chat_key] = {}
 
+  safe_name = html.escape(user.full_name)
   mention = (
       f"@{user.username}"
       if user.username
-      else f'<a href="tg://user?id={user.id}">{user.full_name}</a>'
+      else f'<a href="tg://user?id={user.id}">{safe_name}</a>'
   )
   data[chat_key][str(user.id)] = mention
 
@@ -105,16 +108,14 @@ def save_user(user: types.User, chat_id: int):
 
 def get_pidor_of_the_day(chat_id: int) -> str:
   if not os.path.exists(USERS_FILE):
-    return "Я пока никого здесь не знаю. Пусть люди сначала проявят себя."
+    return "В базе пока пусто. Пусть участники сначала напишут в чат."
 
   with open(USERS_FILE, "r", encoding="utf-8") as f:
     users_data = json.load(f)
 
   users = list(users_data.get(str(chat_id), {}).values())
   if not users:
-    return (
-        "В моих записях пока пусто. Нужно больше сообщений от участников чата."
-    )
+    return "Я пока не запомнил ни одного участника. Напишите пару сообщений."
 
   today_str = datetime.now().strftime("%Y-%m-%d")
   chat_key = str(chat_id)
@@ -132,7 +133,7 @@ def get_pidor_of_the_day(chat_id: int) -> str:
       and winners_data[chat_key].get("date") == today_str
   ):
     winner = winners_data[chat_key]["winner"]
-    return f"Я уже вынес вердикт на сегодня. Титул «пидор дня» принадлежит {winner}."
+    return f"Сегодня уже выбран победитель. Пидор дня — {winner}."
 
   winner = random.choice(users)
   winners_data[chat_key] = {"date": today_str, "winner": winner}
@@ -140,10 +141,7 @@ def get_pidor_of_the_day(chat_id: int) -> str:
   with open(WINNERS_FILE, "w", encoding="utf-8") as f:
     json.dump(winners_data, f, ensure_ascii=False, indent=2)
 
-  return (
-      "Судьба сделала свой выбор. Почетное звание «пидор дня» сегодня"
-      f" получает {winner}."
-  )
+  return f"Почетное звание «пидор дня» сегодня получает {winner}."
 
 
 bot = Bot(token=TG_TOKEN)
@@ -224,43 +222,36 @@ async def handle_all(message: types.Message):
       print("Комментарий отправлен!")
     return
 
-  # Игнорируем сообщения от имени самого канала (если админ пишет от лица канала)
-  if message.sender_chat:
-    return
-
-  # Сохраняем активного пользователя
-  if message.from_user and not message.from_user.is_bot:
+  # Сохраняем участника в базу
+  if message.from_user:
     save_user(message.from_user, message.chat.id)
 
   user_msg = message.text or message.caption or ""
   lower_msg = user_msg.lower().strip()
 
-  # 2. ЖЕСТКИЙ ПЕРЕХВАТ КОМАНД ДО ИИ (работает всегда, даже без реплая)
+  # Лог в консоль, чтобы точно видеть, что бот прочитал сообщение
+  print(f"[ЧАТ {message.chat.id}] Сообщение: {user_msg}")
+
+  # 2. КОМАНДЫ БОТА БЕЗ ИИ (работают в любом случае: и в реплае, и просто в чате)
   if "пидор дня" in lower_msg:
     print(">>> Сработала команда ПИДОР ДНЯ")
     result_text = get_pidor_of_the_day(message.chat.id)
     await message.reply(result_text, parse_mode="HTML")
     return
 
-  # Срабатывает если сообщение начинается с "когда" или в нем есть "когда" при обращении к боту/реплае
+  if "когда" in lower_msg:
+    print(">>> Сработала команда КОГДА")
+    date_str = get_random_future_date()
+    await message.reply(f"Случайная дата из будущего: {date_str}.")
+    return
+
+  # 3. Ответ (реплай) подписчика боту через ИИ
   me = await bot.get_me()
-  is_reply_to_bot = (
+  if (
       message.reply_to_message
       and message.reply_to_message.from_user
       and message.reply_to_message.from_user.id == me.id
-  )
-  is_called = "катана" in lower_msg or "бот" in lower_msg
-
-  if lower_msg.startswith("когда") or (
-      (is_reply_to_bot or is_called) and "когда" in lower_msg
   ):
-    print(">>> Сработала команда КОГДА")
-    date_str = get_random_future_date()
-    await message.reply(f"Нити судьбы подсказывают, что это случится {date_str}.")
-    return
-
-  # 3. Если команды не сработали, но это ответ (реплай) боту — идем в ИИ
-  if is_reply_to_bot:
     image_b64 = await get_photo_base64(message)
     if not user_msg and not image_b64:
       return
@@ -290,5 +281,4 @@ async def main():
 
 if __name__ == "__main__":
   asyncio.run(main())
-
 
