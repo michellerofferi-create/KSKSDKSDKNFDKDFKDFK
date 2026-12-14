@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import random
+import re
 from aiogram import Bot, Dispatcher, types
 from openai import AsyncOpenAI
 
@@ -79,7 +80,6 @@ def get_random_future_date() -> str:
 
 
 def save_user(user: types.User, chat_id: int):
-  # Не записываем ботов и системный аккаунт Telegram (777000)
   if not user or user.is_bot or user.id in (777000, 1087968824):
     return
   data = {}
@@ -106,15 +106,24 @@ def save_user(user: types.User, chat_id: int):
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def get_pidor_of_the_day(chat_id: int) -> str:
+def get_random_user(chat_id: int) -> str | None:
   if not os.path.exists(USERS_FILE):
-    return "В базе пока пусто. Пусть участники сначала напишут в чат."
-
+    return None
   with open(USERS_FILE, "r", encoding="utf-8") as f:
-    users_data = json.load(f)
+    try:
+      users_data = json.load(f)
+    except json.JSONDecodeError:
+      return None
 
   users = list(users_data.get(str(chat_id), {}).values())
   if not users:
+    return None
+  return random.choice(users)
+
+
+def get_pidor_of_the_day(chat_id: int) -> str:
+  winner_candidate = get_random_user(chat_id)
+  if not winner_candidate:
     return "Я пока не запомнил ни одного участника. Напишите пару сообщений."
 
   today_str = datetime.now().strftime("%Y-%m-%d")
@@ -135,13 +144,56 @@ def get_pidor_of_the_day(chat_id: int) -> str:
     winner = winners_data[chat_key]["winner"]
     return f"Сегодня уже выбран победитель. Пидор дня — {winner}."
 
-  winner = random.choice(users)
-  winners_data[chat_key] = {"date": today_str, "winner": winner}
+  winners_data[chat_key] = {"date": today_str, "winner": winner_candidate}
 
   with open(WINNERS_FILE, "w", encoding="utf-8") as f:
     json.dump(winners_data, f, ensure_ascii=False, indent=2)
 
-  return f"Почетное звание «пидор дня» сегодня получает {winner}."
+  return (
+      f"Почетное звание «пидор дня» сегодня получает {winner_candidate}."
+  )
+
+
+def build_when_reply(raw_text: str) -> str:
+  date_str = get_random_future_date()
+  # Убираем обращения "катана", "бот" и слово "когда" в начале, а также знак вопроса
+  cleaned = re.sub(
+      r"^(катана|бот)[,\s!]*", "", raw_text.strip(), flags=re.IGNORECASE
+  )
+  cleaned = re.sub(r"^когда[\s,:-]*", "", cleaned, flags=re.IGNORECASE)
+  cleaned = cleaned.rstrip("?.! ").strip()
+
+  if not cleaned:
+    return f"Это случится {date_str}."
+
+  words = cleaned.split()
+  # Если фраза из 2 слов (например, "умрёт олег"), меняем слова местами -> "Олег умрёт"
+  if len(words) == 2:
+    phrase = f"{words[1]} {words[0]}"
+  else:
+    phrase = cleaned
+
+  # Делаем первую букву заглавной и защищаем от HTML-тегов
+  phrase = phrase[0].upper() + phrase[1:]
+  return f"{html.escape(phrase)} {date_str}."
+
+
+def build_who_reply(raw_text: str, chat_id: int) -> str:
+  random_user = get_random_user(chat_id)
+  if not random_user:
+    return "Я пока никого здесь не знаю. Пусть участники сначала напишут в чат."
+
+  # Убираем обращения "катана", "бот" и слово "кто" в начале, а также знак вопроса
+  cleaned = re.sub(
+      r"^(катана|бот)[,\s!]*", "", raw_text.strip(), flags=re.IGNORECASE
+  )
+  cleaned = re.sub(r"^кто[\s,:-]*", "", cleaned, flags=re.IGNORECASE)
+  cleaned = cleaned.rstrip("?.! ").strip()
+
+  if not cleaned:
+    return f"Это {random_user}."
+
+  return f"{random_user} {html.escape(cleaned)}."
 
 
 bot = Bot(token=TG_TOKEN)
@@ -229,56 +281,32 @@ async def handle_all(message: types.Message):
   user_msg = message.text or message.caption or ""
   lower_msg = user_msg.lower().strip()
 
-  # Лог в консоль, чтобы точно видеть, что бот прочитал сообщение
   print(f"[ЧАТ {message.chat.id}] Сообщение: {user_msg}")
 
-  # 2. КОМАНДЫ БОТА БЕЗ ИИ (работают в любом случае: и в реплае, и просто в чате)
-  if "пидор дня" in lower_msg:
+  # Убираем возможное обращение "катана"/"бот" в начале для точной проверки команд
+  stripped_cmd = re.sub(r"^(катана|бот)[,\s!]*", "", lower_msg).strip()
+
+  # 2. КОМАНДЫ БОТА БЕЗ ИИ
+  if "пидор дня" in stripped_cmd:
     print(">>> Сработала команда ПИДОР ДНЯ")
     result_text = get_pidor_of_the_day(message.chat.id)
     await message.reply(result_text, parse_mode="HTML")
     return
 
-  if "когда" in lower_msg:
+  if stripped_cmd.startswith("когда"):
     print(">>> Сработала команда КОГДА")
-    date_str = get_random_future_date()
-    await message.reply(f"Это случится: {date_str}.")
+    result_text = build_when_reply(user_msg)
+    await message.reply(result_text, parse_mode="HTML")
+    return
+
+  if stripped_cmd.startswith("кто"):
+    print(">>> Сработала команда КТО")
+    result_text = build_who_reply(user_msg, message.chat.id)
+    await message.reply(result_text, parse_mode="HTML")
     return
 
   # 3. Ответ (реплай) подписчика боту через ИИ
   me = await bot.get_me()
   if (
       message.reply_to_message
-      and message.reply_to_message.from_user
-      and message.reply_to_message.from_user.id == me.id
-  ):
-    image_b64 = await get_photo_base64(message)
-    if not user_msg and not image_b64:
-      return
-
-    chosen_prompt = pick_system_prompt(user_msg)
-    prev_text = (
-        message.reply_to_message.text
-        or message.reply_to_message.caption
-        or "картинка"
-    )
-    context = (
-        f"Твое прошлое сообщение: '{prev_text}'. Тебе ответили: '{user_msg}'."
-        " Ответь человеку."
-    )
-    reply_text = await ask_ai(
-        context, system_prompt=chosen_prompt, image_b64=image_b64
-    )
-    if reply_text:
-      await message.reply(reply_text)
-      print("Ответ подписчику отправлен!")
-
-
-async def main():
-  print(f"СТАРТ КОДА С ТРИГГЕРАМИ! Адрес API: {PROXY_URL}")
-  await dp.start_polling(bot)
-
-
-if __name__ == "__main__":
-  asyncio.run(main())
 
