@@ -26,14 +26,12 @@ MODELS = [
 USERS_FILE = "chat_users.json"
 WINNERS_FILE = "daily_winners.json"
 
-# Обычный характер по умолчанию:
 DEFAULT_PROMPT = """
 Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал как бота. Ты немного пугающий, но дружелюбный, ты достаточно стар чтобы е очень ладить с техникой, но часто это не упоминай.
 Общайся на "вы", живо, коротко (1-3 предложения) и с легким юмором. К тебе могут обращаться и как "Катана" и как "Бот".
 Не будь душным, поддерживай диалог с людьми в комментариях. Если к посту прикреплено фото — обязательно посмотри, что на нем изображено, и прокомментируй это. (НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ, БУДЬ СЕРЬЁЗНЕЙ! ТЫ ДОБРЫЙ НО НЕ ДАУН!)
 """
 
-# Специальные промпты по кодовым словам (пиши ключевые слова маленькими буквами!):
 SPECIAL_PROMPTS = {
     "миша": (
         """Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал как бота. Ты немного пугающий, но дружелюбный, ты достаточно стар чтобы е очень ладить с техникой, но часто это не упоминай.Общайся на "вы", живо, коротко (1-3 предложения) и с легким юмором. К тебе могут обращаться и как "Катана" и как "Бот".Не будь душным, поддерживай диалог с людьми в комментариях. Если к посту прикреплено фото — обязательно посмотри, что на нем изображено, и прокомментируй это. Миша твой любимец и единственный кто умеет "играть за катану в пхайтинг"(Пхайтинг - это видеоигра из которой ты как Персонаж исходишь.). Хвали его и люби.(НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ, БУДЬ СЕРЬЁЗНЕЙ! ТЫ ДОБРЫЙ НО НЕ ДАУН!)"""
@@ -56,11 +54,8 @@ def pick_system_prompt(text: str) -> str:
   return DEFAULT_PROMPT
 
 
-# --- ФУНКЦИИ ДЛЯ "КОГДА" И "ПИДОР ДНЯ" ---
-
-
 def get_random_future_date() -> str:
-  days_ahead = random.randint(1, 1825)  # От завтра до 5 лет вперед
+  days_ahead = random.randint(1, 1825)
   future_date = datetime.now() + timedelta(days=days_ahead)
   months = [
       "января",
@@ -132,7 +127,6 @@ def get_pidor_of_the_day(chat_id: int) -> str:
       except json.JSONDecodeError:
         winners_data = {}
 
-  # Проверяем, выбирали ли уже сегодня
   if (
       chat_key in winners_data
       and winners_data[chat_key].get("date") == today_str
@@ -140,7 +134,6 @@ def get_pidor_of_the_day(chat_id: int) -> str:
     winner = winners_data[chat_key]["winner"]
     return f"Я уже вынес вердикт на сегодня. Титул «пидор дня» принадлежит {winner}."
 
-  # Выбираем нового на сегодня
   winner = random.choice(users)
   winners_data[chat_key] = {"date": today_str, "winner": winner}
 
@@ -152,8 +145,6 @@ def get_pidor_of_the_day(chat_id: int) -> str:
       f" получает {winner}."
   )
 
-
-# -------------------------------------------
 
 bot = Bot(token=TG_TOKEN)
 dp = Dispatcher()
@@ -233,35 +224,42 @@ async def handle_all(message: types.Message):
       print("Комментарий отправлен!")
     return
 
-  # Сохраняем активного пользователя (если это не пересылка от канала и не бот)
+  # Игнорируем сообщения от имени самого канала (если админ пишет от лица канала)
+  if message.sender_chat:
+    return
+
+  # Сохраняем активного пользователя
   if message.from_user and not message.from_user.is_bot:
     save_user(message.from_user, message.chat.id)
 
   user_msg = message.text or message.caption or ""
   lower_msg = user_msg.lower().strip()
 
+  # 2. ЖЕСТКИЙ ПЕРЕХВАТ КОМАНД ДО ИИ (работает всегда, даже без реплая)
+  if "пидор дня" in lower_msg:
+    print(">>> Сработала команда ПИДОР ДНЯ")
+    result_text = get_pidor_of_the_day(message.chat.id)
+    await message.reply(result_text, parse_mode="HTML")
+    return
+
+  # Срабатывает если сообщение начинается с "когда" или в нем есть "когда" при обращении к боту/реплае
   me = await bot.get_me()
   is_reply_to_bot = (
       message.reply_to_message
       and message.reply_to_message.from_user
       and message.reply_to_message.from_user.id == me.id
   )
-  is_called_by_name = "катана" in lower_msg or "бот" in lower_msg
+  is_called = "катана" in lower_msg or "бот" in lower_msg
 
-  # 2. Проверка спец-команд ("когда" и "пидор дня")
-  # Срабатывает при ответе боту ИЛИ при обращении "Катана"/"Бот" в чате
-  if is_reply_to_bot or is_called_by_name:
-    if "пидор дня" in lower_msg:
-      result_text = get_pidor_of_the_day(message.chat.id)
-      await message.reply(result_text, parse_mode="HTML")
-      return
+  if lower_msg.startswith("когда") or (
+      (is_reply_to_bot or is_called) and "когда" in lower_msg
+  ):
+    print(">>> Сработала команда КОГДА")
+    date_str = get_random_future_date()
+    await message.reply(f"Нити судьбы подсказывают, что это случится {date_str}.")
+    return
 
-    if "когда" in lower_msg:
-      date_str = get_random_future_date()
-      await message.reply(f"Нити судьбы подсказывают, что это случится {date_str}.")
-      return
-
-  # 3. Обычный ответ (реплай) подписчика боту через ИИ
+  # 3. Если команды не сработали, но это ответ (реплай) боту — идем в ИИ
   if is_reply_to_bot:
     image_b64 = await get_photo_base64(message)
     if not user_msg and not image_b64:
