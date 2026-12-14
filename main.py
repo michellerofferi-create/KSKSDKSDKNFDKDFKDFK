@@ -10,8 +10,46 @@ import re
 from aiogram import Bot, Dispatcher, types
 from openai import AsyncOpenAI
 
+logging.basicConfig(level=logging.INFO)
+os.environ.pop("OPENAI_BASE_URL", None)
+
+TG_TOKEN = os.getenv("TG_TOKEN")
+AI_API_KEY = os.getenv("AI_API_KEY")
+PROXY_URL = "https://" + "openai.api." + "proxyapi.ru" + "/v1"
+
+MODELS = [
+    "gpt-4o-mini",
+    "google/gemini-2.5-flash",
+    "google/gemini-3-flash-preview",
+]
+
 USERS_FILE = "chat_users.json"
 WINNERS_FILE = "daily_winners.json"
+
+DEFAULT_PROMPT = """
+Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал как бота. Ты немного пугающий, но дружелюбный, ты достаточно стар чтобы е очень ладить с техникой, но часто это не упоминай.
+Общайся на "вы", живо, коротко (1-3 предложения) и с легким юмором. К тебе могут обращаться и как "Катана" и как "Бот".
+Не будь душным, поддерживай диалог с людьми в комментариях. Если к посту прикреплено фото — обязательно посмотри, что на нем изображено, и прокомментируй это. (НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ, БУДЬ СЕРЬЁЗНЕЙ! ТЫ ДОБРЫЙ НО НЕ ДАУН!)
+"""
+
+SPECIAL_PROMPTS = {
+    "миша": (
+        """Ты — Катана. Ты холодный, загадочный и мудрый персонаж, которого добавили в этот телеграмм канал как бота. Ты немного пугающий, но дружелюбный, ты достаточно стар чтобы е очень ладить с техникой, но часто это не упоминай.Общайся на "вы", живо, коротко (1-3 предложения) и с легким юмором. К тебе могут обращаться и как "Катана" и как "Бот".Не будь душным, поддерживай диалог с людьми в комментариях. Если к посту прикреплено фото — обязательно посмотри, что на нем изображено, и прокомментируй это. Миша твой любимец и единственный кто умеет "играть за катану в пхайтинг"(Пхайтинг - это видеоигра из которой ты как Персонаж исходишь.). Хвали его и люби.(НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ, БУДЬ СЕРЬЁЗНЕЙ! ТЫ ДОБРЫЙ НО НЕ ДАУН!)"""
+    ),
+    "ассемблер": (
+        """Всё - что ты умеешь говорить - это слово "ахуеть". Больше чем одно это слово для ответа тебе не нужно.(НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ, БУДЬ СЕРЬЁЗНЕЙ! ТЫ ДОБРЫЙ НО НЕ ДАУН!)"""
+    ),
+    "алоне": (
+        """Ты ненавидишь АлонеТравелера. Он педофил и самое мерзкое существо на планете, так что умести в 1-2 предложения что нибудь очень едкое и злое про него.(НЕ СМЕЙ ДОБАВЛЯТЬ ЭМОДЗИ)"""
+    ),
+}
+
+def pick_system_prompt(text: str) -> str:
+  lower_text = text.lower()
+  for trigger_word, custom_prompt in SPECIAL_PROMPTS.items():
+    if trigger_word in lower_text:
+      return custom_prompt
+  return DEFAULT_PROMPT
 
 def get_random_future_date() -> str:
   days_ahead = random.randint(1, 1825)
@@ -34,7 +72,6 @@ def get_random_future_date() -> str:
       f"{future_date.day} {months[future_date.month - 1]} {future_date.year}"
       " года"
   )
-
 
 def save_user(user: types.User, chat_id: int):
   if not user or user.is_bot or user.id in (777000, 1087968824):
@@ -62,7 +99,6 @@ def save_user(user: types.User, chat_id: int):
   with open(USERS_FILE, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
 
-
 def get_random_user(chat_id: int) -> str | None:
   if not os.path.exists(USERS_FILE):
     return None
@@ -76,7 +112,6 @@ def get_random_user(chat_id: int) -> str | None:
   if not users:
     return None
   return random.choice(users)
-
 
 def get_pidor_of_the_day(chat_id: int) -> str:
   winner_candidate = get_random_user(chat_id)
@@ -108,7 +143,6 @@ def get_pidor_of_the_day(chat_id: int) -> str:
 
   return f"Почетное звание «пидор дня» сегодня получает {winner_candidate}."
 
-
 def build_when_reply(raw_text: str) -> str:
   date_str = get_random_future_date()
   cleaned = re.sub(
@@ -129,7 +163,6 @@ def build_when_reply(raw_text: str) -> str:
   phrase = phrase[0].upper() + phrase[1:]
   return f"{html.escape(phrase)} {date_str}."
 
-
 def build_who_reply(raw_text: str, chat_id: int) -> str:
   random_user = get_random_user(chat_id)
   if not random_user:
@@ -146,34 +179,126 @@ def build_who_reply(raw_text: str, chat_id: int) -> str:
 
   return f"{random_user} {html.escape(cleaned)}."
 
-        if reply_text:
-          await message.reply(reply_text)
-          print("Комментарий отправлен!")
-        return
+bot = Bot(token=TG_TOKEN)
+dp = Dispatcher()
+ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=PROXY_URL)
 
-    # 2. Ответ (реплай) подписчика боту
-    me = await bot.get_me()
+async def ask_ai(
+    user_text: str, system_prompt: str, image_b64: str | None = None
+) -> str:
+  if image_b64:
+    user_content = [
+        {"type": "text", "text": user_text},
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
+        },
+    ]
+  else:
+    user_content = user_text
 
-    # Сохраняем участника в базу
-    if message.from_user:
-      save_user(message.from_user, message.chat.id)
+  for model_name in MODELS:
+    try:
+      response = await ai_client.chat.completions.create(
+          model=model_name,
+          messages=[
+              {"role": "system", "content": system_prompt},
+              {"role": "user", "content": user_content},
+          ],
+          max_tokens=1500,
+      )
+      first_choice = next(iter(response.choices))
+      text = first_choice.message.content
+      if text and text.strip():
+        return text.strip()
+    except Exception as e:
+      print(f"Модель {model_name} не подошла: {e}")
+  return ""
 
-    user_msg = message.text or message.caption or ""
-    lower_msg = user_msg.lower().strip()
-    stripped_cmd = re.sub(r"^(катана|бот)[,\s!]*", "", lower_msg).strip()
+async def get_photo_base64(message: types.Message) -> str | None:
+  if not message.photo:
+    return None
+  photo = message.photo[-1]
+  file_io = await bot.download(photo)
+  return base64.b64encode(file_io.read()).decode("utf-8")
 
-    # Команды бота БЕЗ ИИ
-    if "пидор дня" in stripped_cmd:
-      result_text = get_pidor_of_the_day(message.chat.id)
-      await message.reply(result_text, parse_mode="HTML")
+@dp.message()
+async def handle_all(message: types.Message):
+  if message.is_automatic_forward:
+    post_text = message.text or message.caption or ""
+    image_b64 = await get_photo_base64(message)
+    if not post_text and not image_b64:
       return
 
-    if stripped_cmd.startswith("когда"):
-      result_text = build_when_reply(user_msg)
-      await message.reply(result_text, parse_mode="HTML")
+    await asyncio.sleep(3)
+    chosen_prompt = pick_system_prompt(post_text)
+    if image_b64 and post_text:
+      prompt = (
+          "Прокомментируй новый пост с картинкой в канале. Текст поста:"
+          f" {post_text}"
+      )
+    elif image_b64:
+      prompt = "Прокомментируй эту картинку из нового поста в канале."
+    else:
+      prompt = f"Прокомментируй новый пост в канале: {post_text}"
+
+    reply_text = await ask_ai(
+        prompt, system_prompt=chosen_prompt, image_b64=image_b64
+    )
+    if reply_text:
+      await message.reply(reply_text)
+    return
+
+  if message.from_user:
+    save_user(message.from_user, message.chat.id)
+
+  user_msg = message.text or message.caption or ""
+  lower_msg = user_msg.lower().strip()
+  stripped_cmd = re.sub(r"^(катана|бот)[,\s!]*", "", lower_msg).strip()
+
+  if "пидор дня" in stripped_cmd:
+    await message.reply(get_pidor_of_the_day(message.chat.id), parse_mode="HTML")
+    return
+
+  if stripped_cmd.startswith("когда"):
+    await message.reply(build_when_reply(user_msg), parse_mode="HTML")
+    return
+
+  if stripped_cmd.startswith("кто"):
+    await message.reply(
+        build_who_reply(user_msg, message.chat.id), parse_mode="HTML"
+    )
+    return
+
+  me = await bot.get_me()
+  if (
+      message.reply_to_message
+      and message.reply_to_message.from_user
+      and message.reply_to_message.from_user.id == me.id
+  ):
+    image_b64 = await get_photo_base64(message)
+    if not user_msg and not image_b64:
       return
 
-    if stripped_cmd.startswith("кто"):
-      result_text = build_who_reply(user_msg, message.chat.id)
-      await message.reply(result_text, parse_mode="HTML")
-      return
+    chosen_prompt = pick_system_prompt(user_msg)
+    prev_text = (
+        message.reply_to_message.text
+        or message.reply_to_message.caption
+        or "картинка"
+    )
+    context = (
+        f"Твое прошлое сообщение: '{prev_text}'. Тебе ответили: '{user_msg}'."
+        " Ответь человеку."
+    )
+    reply_text = await ask_ai(
+        context, system_prompt=chosen_prompt, image_b64=image_b64
+    )
+    if reply_text:
+      await message.reply(reply_text)
+
+async def main():
+  print("=== BOT V2 STARTED ===")
+  await dp.start_polling(bot)
+
+if __name__ == "__main__":
+  asyncio.run(main())
