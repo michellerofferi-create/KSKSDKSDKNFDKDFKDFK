@@ -111,6 +111,29 @@ def get_random_user(chat_id: int) -> str | None:
     return None
   return random.choice(users)
 
+def get_ship_reply(chat_id: int) -> str:
+  if not os.path.exists(USERS_FILE):
+    return "Я пока никого здесь не знаю. Пусть участники сначала напишут в чат."
+  with open(USERS_FILE, "r", encoding="utf-8") as f:
+    try:
+      users_data = json.load(f)
+    except json.JSONDecodeError:
+      return "База участников повреждена. Нужно больше сообщений."
+
+  users = list(users_data.get(str(chat_id), {}).values())
+  if len(users) < 2:
+    return "Для этого нужно хотя бы два человека в моей памяти. Пишите чаще."
+
+  user1, user2 = random.sample(users, 2)
+  compatibility = random.randint(0, 100)
+  
+  phrases = [
+      f"Судьба свела двоих: {user1} и {user2}. Совместимость — {compatibility}%.",
+      f"Новая пара этого чата — {user1} и {user2}. Шанс на успех: {compatibility}%.",
+      f"Мой вердикт: {user1} + {user2}. Уровень гармонии составляет {compatibility}%.",
+  ]
+  return random.choice(phrases)
+
 def get_pidor_of_the_day(chat_id: int) -> str:
   winner_candidate = get_random_user(chat_id)
   if not winner_candidate:
@@ -263,6 +286,10 @@ async def handle_all(message: types.Message):
     await message.reply(get_pidor_of_the_day(message.chat.id), parse_mode="HTML")
     return
 
+  if stripped_cmd.startswith(("шип", "шипперим", "шиппери", "пара дня")):
+    await message.reply(get_ship_reply(message.chat.id), parse_mode="HTML")
+    return
+    
   if stripped_cmd.startswith("когда"):
     await message.reply(build_when_reply(user_msg), parse_mode="HTML")
     return
