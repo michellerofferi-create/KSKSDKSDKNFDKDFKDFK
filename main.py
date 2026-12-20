@@ -18,9 +18,7 @@ AI_API_KEY = os.getenv("AI_API_KEY")
 PROXY_URL = "https://api.aitunnel.ru/v1"
 
 MODELS = [
-    "openai/gpt-4o-mini",
-    "google/gemini-2.5-flash",
-    "google/gemini-3-flash-preview",
+    "openai/gpt-4o-mini"
 ]
 
 USERS_FILE = "chat_users.json"
