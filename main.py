@@ -396,7 +396,9 @@ async def handle_tts(message: types.Message, raw_text: str):
     await asyncio.to_thread(make_tts)
     await message.reply_voice(FSInputFile(temp_file))
   except Exception as e:
-    print(f"Ошибка TTS: {e}")
+    err_msg = f"{type(e).__name__}: {e}"
+    print(f"Ошибка TTS: {err_msg}")
+    await message.reply(f"Сбой записи: {html.escape(err_msg)}", parse_mode="HTML")
     await message.reply("Не удалось записать голосовое.")
   finally:
     if os.path.exists(temp_file):
