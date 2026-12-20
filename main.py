@@ -363,7 +363,6 @@ async def handle_unmute(message: types.Message):  # АНМЬЮЮЮЮЮТ
     await message.reply("Не удалось снять ограничения. Проверьте мои права администратора.")
       
 async def handle_tts(message: types.Message, raw_text: str):
-  # Убираем обращение и саму команду ("катана скажи", "бот озвучь" и т.д.)
   cleaned = re.sub(
       r"^(катана|бот)[,\s!]*", "", raw_text.strip(), flags=re.IGNORECASE
   )
@@ -371,7 +370,6 @@ async def handle_tts(message: types.Message, raw_text: str):
       r"^(скажи|озвучь|произнеси|войс|голос)[\s,:-]*", "", cleaned, flags=re.IGNORECASE
   ).strip()
 
-  # Если текста после команды нет, берем текст из сообщения, на которое ответили
   if not cleaned and message.reply_to_message:
     cleaned = (
         message.reply_to_message.text
@@ -390,25 +388,21 @@ async def handle_tts(message: types.Message, raw_text: str):
   temp_file = f"voice_{message.chat.id}_{message.message_id}.mp3"
 
   try:
-    # Настройка голоса Катаны (мужской, чуть ниже и спокойнее)
-    communicate = edge_tts.Communicate(
-        cleaned,
-        voice="ru-RU-DmitryNeural",
-        rate="-10%",
-        pitch="-15Hz"
-    )
-    await communicate.save(temp_file)
+    # Запускаем gTTS в отдельном потоке, чтобы не тормозить бота
+    def make_tts():
+      tts = gTTS(text=cleaned, lang="ru")
+      tts.save(temp_file)
 
-    voice_file = FSInputFile(temp_file)
-    await message.reply_voice(voice_file)
+    await asyncio.to_thread(make_tts)
+    await message.reply_voice(FSInputFile(temp_file))
   except Exception as e:
     print(f"Ошибка TTS: {e}")
-    await message.reply("Голосовые связки подвели. Не удалось записать сообщение.")
+    await message.reply("Не удалось записать голосовое.")
   finally:
-    # Обязательно удаляем временный файл после отправки
     if os.path.exists(temp_file):
       os.remove(temp_file)
-        
+
+
 async def handle_voice_effect(message: types.Message, cmd_text: str):
   if not message.reply_to_message or not message.reply_to_message.voice:
     await message.reply("Ответьте этой командой на голосовое сообщение, которое нужно исказить.")
@@ -422,38 +416,33 @@ async def handle_voice_effect(message: types.Message, cmd_text: str):
   in_file = f"in_{message.chat.id}_{message.message_id}.ogg"
   out_file = f"out_{message.chat.id}_{message.message_id}.ogg"
 
-  # Выбираем эффект по ключевому слову
-  if "бурундук" in cmd_text or "писк" in cmd_text:
-    # Высокий ускоренный голос
-    audio_filter = "asetrate=48000*1.35,aresample=48000,atempo=0.85"
-  elif "робот" in cmd_text or "эхо" in cmd_text:
-    # Металлическое эхо
-    audio_filter = "aecho=0.8:0.88:60:0.4,asetrate=48000*0.9,aresample=48000"
-  else:
-    # По умолчанию — мрачный низкий голос (демон / Катана)
-    audio_filter = "asetrate=48000*0.75,aresample=48000,atempo=1.15"
-
   try:
     await bot.download(voice, destination=in_file)
 
-    # Запускаем ffmpeg асинхронно
-    process = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-y", "-i", in_file,
-        "-af", audio_filter,
-        "-c:a", "libopus", out_file,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _, stderr = await process.communicate()
+    def process_audio():
+      # Читаем голосовое сообщение напрямую через soundfile (ffmpeg не нужен)
+      data, samplerate = sf.read(in_file)
 
-    if process.returncode != 0:
-      print(f"Ошибка ffmpeg: {stderr.decode()}")
-      await message.reply("Не удалось обработать звук. Возможно, на сервере не установлен ffmpeg.")
-      return
+      if "бурундук" in cmd_text or "писк" in cmd_text:
+        # Ускоряем и повышаем тон (писклявый голос)
+        new_rate = int(samplerate * 1.45)
+        processed = data
+      elif "робот" in cmd_text or "эхо" in cmd_text:
+        # Эффект эха / двойного голоса
+        delay = int(samplerate * 0.08)
+        echo = np.zeros_like(data)
+        echo[delay:] = data[:-delay] * 0.6
+        processed = np.clip(data + echo, -1.0, 1.0)
+        new_rate = int(samplerate * 0.9)
+      else:
+        # По умолчанию — низкий, медленный мрачный голос (демон / Катана)
+        new_rate = int(samplerate * 0.72)
+        processed = data
 
+      sf.write(out_file, processed, new_rate, format="OGG", subtype="OPUS")
+
+    await asyncio.to_thread(process_audio)
     await message.reply_voice(FSInputFile(out_file))
-  except FileNotFoundError:
-    await message.reply("На сервере отсутствует ffmpeg — искажение голоса недоступно.")
   except Exception as e:
     print(f"Ошибка искажения голоса: {e}")
     await message.reply("Произошла ошибка при обработке записи.")
@@ -461,6 +450,7 @@ async def handle_voice_effect(message: types.Message, cmd_text: str):
     for f in (in_file, out_file):
       if os.path.exists(f):
         os.remove(f)
+
 
 @dp.message()
 async def handle_all(message: types.Message):
