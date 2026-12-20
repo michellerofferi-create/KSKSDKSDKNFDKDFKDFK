@@ -7,6 +7,7 @@ import logging
 import os
 import random
 import re
+import edge_tts
 from aiogram import Bot, Dispatcher, types
 from aiogram.types import ChatPermissions
 from openai import AsyncOpenAI
@@ -357,6 +358,106 @@ async def handle_unmute(message: types.Message):  # АНМЬЮЮЮЮЮТ
   except Exception as e:
     print(f"Ошибка размута: {e}")
     await message.reply("Не удалось снять ограничения. Проверьте мои права администратора.")
+      
+async def handle_tts(message: types.Message, raw_text: str):
+  # Убираем обращение и саму команду ("катана скажи", "бот озвучь" и т.д.)
+  cleaned = re.sub(
+      r"^(катана|бот)[,\s!]*", "", raw_text.strip(), flags=re.IGNORECASE
+  )
+  cleaned = re.sub(
+      r"^(скажи|озвучь|произнеси|войс|голос)[\s,:-]*", "", cleaned, flags=re.IGNORECASE
+  ).strip()
+
+  # Если текста после команды нет, берем текст из сообщения, на которое ответили
+  if not cleaned and message.reply_to_message:
+    cleaned = (
+        message.reply_to_message.text
+        or message.reply_to_message.caption
+        or ""
+    ).strip()
+
+  if not cleaned:
+    await message.reply("Напишите текст после команды или ответьте на сообщение, которое нужно озвучить.")
+    return
+
+  if len(cleaned) > 1000:
+    await message.reply("Слишком длинный текст. Сократите хотя бы до тысячи символов.")
+    return
+
+  temp_file = f"voice_{message.chat.id}_{message.message_id}.mp3"
+
+  try:
+    # Настройка голоса Катаны (мужской, чуть ниже и спокойнее)
+    communicate = edge_tts.Communicate(
+        cleaned,
+        voice="ru-RU-DmitryNeural",
+        rate="-10%",
+        pitch="-15Hz"
+    )
+    await communicate.save(temp_file)
+
+    voice_file = FSInputFile(temp_file)
+    await message.reply_voice(voice_file)
+  except Exception as e:
+    print(f"Ошибка TTS: {e}")
+    await message.reply("Голосовые связки подвели. Не удалось записать сообщение.")
+  finally:
+    # Обязательно удаляем временный файл после отправки
+    if os.path.exists(temp_file):
+      os.remove(temp_file)
+        
+async def handle_voice_effect(message: types.Message, cmd_text: str):
+  if not message.reply_to_message or not message.reply_to_message.voice:
+    await message.reply("Ответьте этой командой на голосовое сообщение, которое нужно исказить.")
+    return
+
+  voice = message.reply_to_message.voice
+  if voice.duration > 60:
+    await message.reply("Голосовое слишком длинное. Я работаю с записями до минуты.")
+    return
+
+  in_file = f"in_{message.chat.id}_{message.message_id}.ogg"
+  out_file = f"out_{message.chat.id}_{message.message_id}.ogg"
+
+  # Выбираем эффект по ключевому слову
+  if "бурундук" in cmd_text or "писк" in cmd_text:
+    # Высокий ускоренный голос
+    audio_filter = "asetrate=48000*1.35,aresample=48000,atempo=0.85"
+  elif "робот" in cmd_text or "эхо" in cmd_text:
+    # Металлическое эхо
+    audio_filter = "aecho=0.8:0.88:60:0.4,asetrate=48000*0.9,aresample=48000"
+  else:
+    # По умолчанию — мрачный низкий голос (демон / Катана)
+    audio_filter = "asetrate=48000*0.75,aresample=48000,atempo=1.15"
+
+  try:
+    await bot.download(voice, destination=in_file)
+
+    # Запускаем ffmpeg асинхронно
+    process = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-y", "-i", in_file,
+        "-af", audio_filter,
+        "-c:a", "libopus", out_file,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await process.communicate()
+
+    if process.returncode != 0:
+      print(f"Ошибка ffmpeg: {stderr.decode()}")
+      await message.reply("Не удалось обработать звук. Возможно, на сервере не установлен ffmpeg.")
+      return
+
+    await message.reply_voice(FSInputFile(out_file))
+  except FileNotFoundError:
+    await message.reply("На сервере отсутствует ffmpeg — искажение голоса недоступно.")
+  except Exception as e:
+    print(f"Ошибка искажения голоса: {e}")
+    await message.reply("Произошла ошибка при обработке записи.")
+  finally:
+    for f in (in_file, out_file):
+      if os.path.exists(f):
+        os.remove(f)
 
 @dp.message()
 async def handle_all(message: types.Message):
@@ -416,6 +517,14 @@ async def handle_all(message: types.Message):
 
   if stripped_cmd.startswith("мут"):
     await handle_mute(message, stripped_cmd)
+    return
+
+  if stripped_cmd.startswith(("скажи", "озвучь", "произнеси", "войс")):
+    await handle_tts(message, user_msg)
+    return
+
+  if stripped_cmd.startswith(("искази", "демон", "бурундук", "робот", "эффект")):
+    await handle_voice_effect(message, stripped_cmd)
     return
 
   me = await bot.get_me()
