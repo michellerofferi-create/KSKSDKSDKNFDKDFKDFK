@@ -12,7 +12,7 @@ import random
 import re
 import edge_tts
 from aiogram import Bot, Dispatcher, types
-from aiogram.types import ChatPermissions
+from aiogram.types import ChatPermissions, FSInputFile
 from openai import AsyncOpenAI
 
 logging.basicConfig(level=logging.INFO)
