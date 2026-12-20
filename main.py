@@ -386,24 +386,40 @@ async def handle_tts(message: types.Message, raw_text: str):
     await message.reply("Слишком длинный текст. Сократите хотя бы до тысячи символов.")
     return
 
-  temp_file = f"voice_{message.chat.id}_{message.message_id}.mp3"
+  mp3_file = f"raw_{message.chat.id}_{message.message_id}.mp3"
+  ogg_file = f"voice_{message.chat.id}_{message.message_id}.ogg"
 
   try:
-    # Запускаем gTTS в отдельном потоке, чтобы не тормозить бота
-    def make_tts():
+    def make_deep_voice():
+      # 1. Генерируем речь через Google TTS
       tts = gTTS(text=cleaned, lang="ru")
-      tts.save(temp_file)
+      tts.save(mp3_file)
 
-    await asyncio.to_thread(make_tts)
-    await message.reply_voice(FSInputFile(temp_file))
+      # 2. Читаем MP3 на чистом Python через miniaudio
+      decoded = miniaudio.decode_file(
+          mp3_file, output_format=miniaudio.SampleFormat.FLOAT32
+      )
+      samples = np.array(decoded.samples, dtype=np.float32)
+      if decoded.nchannels > 1:
+        samples = samples.reshape((-1, decoded.nchannels))
+
+      # 3. Занижаем тон голоса (чем меньше коэффициент, тем грубее и ниже голос)
+      # 0.78 — глубокий мрачный мужской тон; 0.70 — совсем демонический
+      pitch_factor = 0.78
+      new_rate = int(decoded.sample_rate * pitch_factor)
+
+      sf.write(ogg_file, samples, new_rate, format="OGG", subtype="OPUS")
+
+    await asyncio.to_thread(make_deep_voice)
+    await message.reply_voice(FSInputFile(ogg_file))
   except Exception as e:
     err_msg = f"{type(e).__name__}: {e}"
     print(f"Ошибка TTS: {err_msg}")
     await message.reply(f"Сбой записи: {html.escape(err_msg)}", parse_mode="HTML")
-    await message.reply("Не удалось записать голосовое.")
   finally:
-    if os.path.exists(temp_file):
-      os.remove(temp_file)
+    for f in (mp3_file, ogg_file):
+      if os.path.exists(f):
+        os.remove(f)
 
 
 async def handle_voice_effect(message: types.Message, cmd_text: str):
