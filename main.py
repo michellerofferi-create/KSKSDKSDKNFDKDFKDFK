@@ -8,6 +8,7 @@ import os
 import random
 import re
 from aiogram import Bot, Dispatcher, types
+from aiogram.types import ChatPermissions
 from openai import AsyncOpenAI
 
 logging.basicConfig(level=logging.INFO)
