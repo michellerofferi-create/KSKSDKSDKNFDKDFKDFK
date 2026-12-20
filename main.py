@@ -404,20 +404,19 @@ async def handle_all(message: types.Message):
     await message.reply(build_when_reply(user_msg), parse_mode="HTML")
     return
 
-  if stripped_cmd.startswith("кто"):
+   if stripped_cmd.startswith("кто"):
     await message.reply(
         build_who_reply(user_msg, message.chat.id), parse_mode="HTML"
     )
     return
 
-   if stripped_cmd.startswith(("размут", "анмут")):
+   if stripped_cmd.startswith(("размут", "анмут")):  # <-- ВОТ ТУТ 3 ПРОБЕЛА ВМЕСТО 2!
     await handle_unmute(message)
     return
 
   if stripped_cmd.startswith("мут"):
     await handle_mute(message, stripped_cmd)
     return
-
 
   me = await bot.get_me()
   if (
