@@ -181,7 +181,12 @@ def build_who_reply(raw_text: str, chat_id: int) -> str:
 
 bot = Bot(token=TG_TOKEN)
 dp = Dispatcher()
-ai_client = AsyncOpenAI(api_key=AI_API_KEY, base_url=PROXY_URL)
+ai_client = AsyncOpenAI(
+    api_key=AI_API_KEY,
+    base_url=PROXY_URL,
+    max_retries=0,
+    timeout=10.0,
+)
 
 async def ask_ai(
     user_text: str, system_prompt: str, image_b64: str | None = None
