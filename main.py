@@ -1,4 +1,6 @@
-from gtts import gTTS 
+from gtts import gTTS
+import numpy as np
+import soundfile as sf
 import asyncio
 import base64
 from datetime import datetime, timedelta
