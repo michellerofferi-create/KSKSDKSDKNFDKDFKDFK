@@ -310,7 +310,7 @@ async def handle_mute(message: types.Message, cmd_text: str):  #МУУУУУУУ
     safe_name = html.escape(target_user.full_name)
     mention = f'<a href="tg://user?id={target_user.id}">{safe_name}</a>'
     await message.reply(
-        f"Тишина восстановлена. {mention} лишен права голоса на {time_label}.",
+        f"Тишина восстановлена. {mention} упокоен на {time_label}.",
         parse_mode="HTML",
     )
   except Exception as e:
@@ -356,7 +356,7 @@ async def handle_unmute(message: types.Message):  # АНМЬЮЮЮЮЮТ
     safe_name = html.escape(target_user.full_name)
     mention = f'<a href="tg://user?id={target_user.id}">{safe_name}</a>'
     await message.reply(
-        f"Ограничения сняты. {mention} снова может говорить.",
+        f"Оковы сняты. {mention} снова может говорить.",
         parse_mode="HTML",
     )
   except Exception as e:
@@ -540,7 +540,7 @@ async def handle_all(message: types.Message):
     await handle_unmute(message)
     return
 
-  if stripped_cmd.startswith("мут"):
+  if stripped_cmd.startswith(("мут", "убить")):
     await handle_mute(message, stripped_cmd)
     return
 
