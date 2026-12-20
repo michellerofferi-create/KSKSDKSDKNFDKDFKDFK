@@ -4,3 +4,5 @@ edge-tts>=7.0.0
 gTTS
 soundfile
 numpy
+miniaudio
+
