@@ -249,6 +249,115 @@ async def get_photo_base64(message: types.Message) -> str | None:
   file_io = await bot.download(photo)
   return base64.b64encode(file_io.read()).decode("utf-8")
 
+async def handle_mute(message: types.Message, cmd_text: str):  #МУУУУУУУУУУУУУУУУУУУУТ
+  if message.chat.type not in ("group", "supergroup"):
+    await message.reply("Эта команда работает только в чатах.")
+    return
+
+  if not message.reply_to_message or not message.reply_to_message.from_user:
+    await message.reply("Ответьте на сообщение того, кого нужно заставить замолчать.")
+    return
+
+  # Проверяем, является ли отправитель админом
+  caller = await bot.get_chat_member(message.chat.id, message.from_user.id)
+  if caller.status not in ("administrator", "creator"):
+    await message.reply("У вас недостаточно власти для этого приказа.")
+    return
+
+  target_user = message.reply_to_message.from_user
+  if target_user.id == bot.id:
+    await message.reply("Меня невозможно заставить замолчать.")
+    return
+
+  # Нельзя замутить админа или создателя
+  target_member = await bot.get_chat_member(message.chat.id, target_user.id)
+  if target_member.status in ("administrator", "creator"):
+    await message.reply("Я не могу лишить голоса равного вам по статусу.")
+    return
+
+  # Парсим время (по умолчанию 15 минут)
+  match = re.search(r"(\d+)\s*(м|мин|ч|час|д|дн)?", cmd_text)
+  amount = 15
+  unit = "м"
+  if match:
+    amount = int(match.group(1))
+    unit = match.group(2) or "м"
+
+  if unit.startswith("ч"):
+    delta = timedelta(hours=amount)
+    time_label = f"{amount} ч."
+  elif unit.startswith("д"):
+    delta = timedelta(days=amount)
+    time_label = f"{amount} дн."
+  else:
+    delta = timedelta(minutes=amount)
+    time_label = f"{amount} мин."
+
+  until_date = datetime.now() + delta
+
+  try:
+    await bot.restrict_chat_member(
+        chat_id=message.chat.id,
+        user_id=target_user.id,
+        permissions=ChatPermissions(can_send_messages=False),
+        until_date=until_date,
+    )
+    safe_name = html.escape(target_user.full_name)
+    mention = f'<a href="tg://user?id={target_user.id}">{safe_name}</a>'
+    await message.reply(
+        f"Тишина восстановлена. {mention} лишен права голоса на {time_label}.",
+        parse_mode="HTML",
+    )
+  except Exception as e:
+    print(f"Ошибка мута: {e}")
+    await message.reply("Не удалось выдать мут. Проверьте мои права администратора.")
+
+async def handle_unmute(message: types.Message):  # АНМЬЮЮЮЮЮТ
+  if message.chat.type not in ("group", "supergroup"):
+    await message.reply("Эта команда работает только в чатах.")
+    return
+
+  if not message.reply_to_message or not message.reply_to_message.from_user:
+    await message.reply("Ответьте на сообщение того, кому нужно вернуть голос.")
+    return
+
+  # Проверяем, является ли отправитель админом
+  caller = await bot.get_chat_member(message.chat.id, message.from_user.id)
+  if caller.status not in ("administrator", "creator"):
+    await message.reply("У вас недостаточно власти для этого приказа.")
+    return
+
+  target_user = message.reply_to_message.from_user
+  if target_user.id == bot.id:
+    await message.reply("Я и так не молчал.")
+    return
+
+  try:
+    # Получаем стандартные права чата, чтобы вернуть пользователю всё, что разрешено остальным
+    chat_info = await bot.get_chat(message.chat.id)
+    default_permissions = chat_info.permissions or ChatPermissions(
+        can_send_messages=True,
+        can_send_media_messages=True,
+        can_send_polls=True,
+        can_send_other_messages=True,
+        can_add_web_page_previews=True,
+    )
+
+    await bot.restrict_chat_member(
+        chat_id=message.chat.id,
+        user_id=target_user.id,
+        permissions=default_permissions,
+    )
+    safe_name = html.escape(target_user.full_name)
+    mention = f'<a href="tg://user?id={target_user.id}">{safe_name}</a>'
+    await message.reply(
+        f"Ограничения сняты. {mention} снова может говорить.",
+        parse_mode="HTML",
+    )
+  except Exception as e:
+    print(f"Ошибка размута: {e}")
+    await message.reply("Не удалось снять ограничения. Проверьте мои права администратора.")
+
 @dp.message()
 async def handle_all(message: types.Message):
   if message.is_automatic_forward:
@@ -300,6 +409,15 @@ async def handle_all(message: types.Message):
         build_who_reply(user_msg, message.chat.id), parse_mode="HTML"
     )
     return
+
+   if stripped_cmd.startswith(("размут", "анмут")):
+    await handle_unmute(message)
+    return
+
+  if stripped_cmd.startswith("мут"):
+    await handle_mute(message, stripped_cmd)
+    return
+
 
   me = await bot.get_me()
   if (
