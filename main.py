@@ -217,7 +217,7 @@ async def ask_ai(
       if text and text.strip():
         return text.strip()
     except Exception as e:
-      print(f"Модель {model_name} не подошла: {e}")
+            print(f"ОШИБКА {model_name} | Тип: {type(e).__name__} | Текст: {e}")
   return ""
 
 async def get_photo_base64(message: types.Message) -> str | None:
