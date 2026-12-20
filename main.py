@@ -1,3 +1,4 @@
+from gtts import gTTS 
 import asyncio
 import base64
 from datetime import datetime, timedelta
