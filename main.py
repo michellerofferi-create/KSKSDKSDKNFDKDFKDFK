@@ -363,6 +363,23 @@ async def handle_unmute(message: types.Message):  # АНМЬЮЮЮЮЮТ
     print(f"Ошибка размута: {e}")
     await message.reply("Не удалось снять ограничения. Проверьте мои права администратора.")
       
+def shift_pitch_array(samples: np.ndarray, pitch_factor: float) -> np.ndarray:
+  """Растягивает или сжимает звуковую волну без изменения частоты дискретизации."""
+  old_len = len(samples)
+  new_len = int(old_len / pitch_factor)
+  old_indices = np.arange(old_len)
+  new_indices = np.linspace(0, old_len - 1, new_len)
+
+  if samples.ndim == 1:
+    return np.interp(new_indices, old_indices, samples).astype(np.float32)
+
+  channels = [
+      np.interp(new_indices, old_indices, samples[:, ch])
+      for ch in range(samples.shape[1])
+  ]
+  return np.column_stack(channels).astype(np.float32)
+
+
 async def handle_tts(message: types.Message, raw_text: str):
   cleaned = re.sub(
       r"^(катана|бот)[,\s!]*", "", raw_text.strip(), flags=re.IGNORECASE
@@ -391,24 +408,22 @@ async def handle_tts(message: types.Message, raw_text: str):
 
   try:
     def make_deep_voice():
-      # 1. Генерируем речь через Google TTS
       tts = gTTS(text=cleaned, lang="ru")
       tts.save(mp3_file)
 
-      # 2. Читаем MP3 на чистом Python через miniaudio
+      # Декодируем сразу в стандартную для Opus частоту 24000 Гц
       decoded = miniaudio.decode_file(
-          mp3_file, output_format=miniaudio.SampleFormat.FLOAT32
+          mp3_file,
+          output_format=miniaudio.SampleFormat.FLOAT32,
+          sample_rate=24000,
       )
       samples = np.array(decoded.samples, dtype=np.float32)
       if decoded.nchannels > 1:
         samples = samples.reshape((-1, decoded.nchannels))
 
-      # 3. Занижаем тон голоса (чем меньше коэффициент, тем грубее и ниже голос)
-      # 0.78 — глубокий мрачный мужской тон; 0.70 — совсем демонический
-      pitch_factor = 0.78
-      new_rate = int(decoded.sample_rate * pitch_factor)
-
-      sf.write(ogg_file, samples, new_rate, format="OGG", subtype="OPUS")
+      # Понижаем тон голоса (0.78 — глубокий грубый голос)
+      deep_samples = shift_pitch_array(samples, pitch_factor=0.78)
+      sf.write(ogg_file, deep_samples, 24000, format="OGG", subtype="OPUS")
 
     await asyncio.to_thread(make_deep_voice)
     await message.reply_voice(FSInputFile(ogg_file))
@@ -439,32 +454,30 @@ async def handle_voice_effect(message: types.Message, cmd_text: str):
     await bot.download(voice, destination=in_file)
 
     def process_audio():
-      # Читаем голосовое сообщение напрямую через soundfile (ffmpeg не нужен)
-      data, samplerate = sf.read(in_file)
+      data, samplerate = sf.read(in_file, dtype="float32")
+      # Приводим частоту к ближайшей поддерживаемой Opus (48000)
+      target_rate = 48000 if samplerate not in (8000, 12000, 16000, 24000, 48000) else samplerate
 
       if "бурундук" in cmd_text or "писк" in cmd_text:
-        # Ускоряем и повышаем тон (писклявый голос)
-        new_rate = int(samplerate * 1.45)
-        processed = data
+        processed = shift_pitch_array(data, pitch_factor=1.40)
       elif "робот" in cmd_text or "эхо" in cmd_text:
-        # Эффект эха / двойного голоса
-        delay = int(samplerate * 0.08)
-        echo = np.zeros_like(data)
-        echo[delay:] = data[:-delay] * 0.6
-        processed = np.clip(data + echo, -1.0, 1.0)
-        new_rate = int(samplerate * 0.9)
+        shifted = shift_pitch_array(data, pitch_factor=0.88)
+        delay = int(target_rate * 0.08)
+        echo = np.zeros_like(shifted)
+        echo[delay:] = shifted[:-delay] * 0.55
+        processed = np.clip(shifted + echo, -1.0, 1.0)
       else:
-        # По умолчанию — низкий, медленный мрачный голос (демон / Катана)
-        new_rate = int(samplerate * 0.72)
-        processed = data
+        # Мрачный низкий голос (демон)
+        processed = shift_pitch_array(data, pitch_factor=0.72)
 
-      sf.write(out_file, processed, new_rate, format="OGG", subtype="OPUS")
+      sf.write(out_file, processed, target_rate, format="OGG", subtype="OPUS")
 
     await asyncio.to_thread(process_audio)
     await message.reply_voice(FSInputFile(out_file))
   except Exception as e:
-    print(f"Ошибка искажения голоса: {e}")
-    await message.reply("Произошла ошибка при обработке записи.")
+    err_msg = f"{type(e).__name__}: {e}"
+    print(f"Ошибка искажения голоса: {err_msg}")
+    await message.reply(f"Сбой обработки: {html.escape(err_msg)}", parse_mode="HTML")
   finally:
     for f in (in_file, out_file):
       if os.path.exists(f):
