@@ -15,10 +15,10 @@ os.environ.pop("OPENAI_BASE_URL", None)
 
 TG_TOKEN = os.getenv("TG_TOKEN")
 AI_API_KEY = os.getenv("AI_API_KEY")
-PROXY_URL = "https://" + "openai.api." + "proxyapi.ru" + "/v1"
+PROXY_URL = "https://api.proxyapi.ru/v1"
 
 MODELS = [
-    "gpt-4o-mini",
+    "openai/gpt-4o-mini",
     "google/gemini-2.5-flash",
     "google/gemini-3-flash-preview",
 ]
